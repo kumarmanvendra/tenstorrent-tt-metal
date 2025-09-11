@@ -27,6 +27,7 @@
 #include "allocator.hpp"
 #include "assert.hpp"
 #include "buffer.hpp"
+#include "submesh_manager.hpp"
 #include "device/device_impl.hpp"
 #include "dispatch/dispatch_settings.hpp"
 #include "host_api.hpp"
@@ -225,6 +226,11 @@ MeshDevice::MeshDevice(
     program_cache_(std::make_unique<program_cache::detail::ProgramCache>()),
     dispatch_thread_pool_(create_default_thread_pool(extract_locals(scoped_devices_->root_devices()))),
     reader_thread_pool_(create_default_thread_pool(extract_locals(scoped_devices_->root_devices()))) {
+    if (parent_mesh_) {
+        submesh_manager_ = parent_mesh_->submesh_manager_;
+    } else {
+        submesh_manager_ = std::make_shared<SubmeshManager>();
+    }
     Inspector::mesh_device_created(this, parent_mesh_ ? std::make_optional(parent_mesh_->mesh_id_) : std::nullopt);
 }
 
