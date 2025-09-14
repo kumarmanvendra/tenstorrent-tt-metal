@@ -156,7 +156,8 @@ FORCE_INLINE void cq_noc_async_wwrite_init_state(
     DEBUG_SANITIZE_NO_LINKED_TRANSACTION(noc, mcast ? DEBUG_SANITIZE_NOC_MULTICAST : DEBUG_SANITIZE_NOC_UNICAST);
 
     noc_write_init_state<cmd_buf, cmd_flags>(noc, vc);
-    cq_noc_async_wwrite_with_state<flags, CQ_NOC_wait, CQ_NOC_send, cmd_buf>(src_addr, dst_noc_addr, dst_addr, size);
+    cq_noc_async_wwrite_with_state<flags, CQ_NOC_wait, CQ_NOC_send, cmd_buf>(
+        src_addr, dst_noc_addr, dst_addr, size, noc);
 }
 // Overload of the above function that takes 64-bit return address argument that is composition of NOC-xy coordinates
 // and 32-bit address

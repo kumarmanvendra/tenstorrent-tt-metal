@@ -1313,6 +1313,7 @@ inline __attribute__((always_inline)) void noc_read_with_state(
         NOC_CMD_BUF_WRITE_REG(noc, cmd_buf, NOC_RET_ADDR_LO, dst_addr);
     }
     if constexpr (flags & CQ_NOC_FLAG_NOC) {
+        src_noc_addr |= ((src_addr >> NOC_ADDR_COORD_SHIFT) & NOC_COORDINATE_MASK);
         NOC_CMD_BUF_WRITE_REG(noc, cmd_buf, NOC_TARG_ADDR_COORDINATE, src_noc_addr);
     }
     if constexpr (flags & CQ_NOC_FLAG_LEN) {
