@@ -20,6 +20,7 @@
 
 #include "llrt/hal.hpp"
 #include "tt_metal/impl/context/metal_context.hpp"
+#include <variant>
 
 using namespace tt::tt_metal;  // test only
 
@@ -631,7 +632,12 @@ inline void generate_random_payload(
     // Host data puts the command in the datastream...
     if (prepend_cmd) {
         // just get a pointer
-        uint32_t* cmdp = reinterpret_cast<uint32_t*>(&cmd);
+        uint32_t* cmdp = std::visit(
+            ttsl::overloaded{
+                [](CQDispatchCmd& cmd1) { return reinterpret_cast<uint32_t*>(&cmd1); },
+                [](CQDispatchCmdLarge& cmd1) { return reinterpret_cast<uint32_t*>(&cmd1); }},
+            cmd);
+        TT_ASSERT(cmdp, "Obtaining pointer to the data in variant type failed");
         for (int i = 0; i < num_uint32s; ++i) {
             data.push_range(workers, cmdp[i], is_mcast);
         }
@@ -773,7 +779,14 @@ inline void add_bare_dispatcher_cmd(std::vector<uint32_t>& cmds, std::variant<CQ
         cmd);
     uint32_t buf[num_uint32s];
 
-    memcpy(buf, &cmd, sizeof(cmd));
+    // just get a pointer
+    uint32_t* cmdp = std::visit(
+        ttsl::overloaded{
+            [](CQDispatchCmd& cmd1) { return reinterpret_cast<uint32_t*>(&cmd1); },
+            [](CQDispatchCmdLarge& cmd1) { return reinterpret_cast<uint32_t*>(&cmd1); }},
+        cmd);
+    TT_ASSERT(cmdp, "Obtaining pointer to the data in variant type failed");
+    memcpy(buf, cmdp, sizeof(buf));
     for (size_t i = 0; i < num_uint32s; i++) {
         cmds.push_back(buf[i]);
     }
