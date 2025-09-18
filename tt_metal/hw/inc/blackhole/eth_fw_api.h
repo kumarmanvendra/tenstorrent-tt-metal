@@ -15,8 +15,13 @@
 #define MEM_SYSENG_ETH_MSG_RELEASE_CORE 0x0002
 #define MEM_SYSENG_ETH_MAILBOX_ADDR 0x7D000
 #define MEM_SYSENG_ETH_MAILBOX_NUM_ARGS 3
+#define MEM_SYSENG_ETH_HEARTBEAT 0x7CC70
+#define MEM_SYSENG_ETH_API_TABLE 0x7CF00
 #define MEM_SYSENG_BOOT_RESULTS_BASE 0x7CC00
 #define NUM_SERDES_LANES 8
+
+#define ETH_RISC_CTRL_A_INTERRUPT_MODE_0__REG_ADDR 0xFFB14020
+#define ETH_RISC_NUM_INTERRUPT_VECS 5
 
 enum link_train_status_e : uint32_t {
     LINK_TRAIN_TRAINING,
@@ -201,8 +206,23 @@ struct boot_results_t {
     chip_info_t remote_info;
 };
 
+#define MEM_SYSENG_ETH_STATUS (MEM_SYSENG_BOOT_RESULTS_BASE + offsetof(boot_results_t, eth_status))
+#define MEM_SYSENG_ETH_LIVE_STATUS (MEM_SYSENG_BOOT_RESULTS_BASE + offsetof(boot_results_t, eth_live_status))
+
 #if defined(KERNEL_BUILD) || defined(FW_BUILD)
 #include "risc_common.h"
+
+void eth_set_interrupt_mode(uint32_t interrupt_number, uint32_t mode_val) {
+    auto reg_ptr = reinterpret_cast<volatile tt_reg_ptr uint32_t*>(
+        ETH_RISC_CTRL_A_INTERRUPT_MODE_0__REG_ADDR + (4 * interrupt_number));
+    *reg_ptr = mode_val;
+}
+
+void disable_interrupts() {
+    for (uint32_t i = 0; i < ETH_RISC_NUM_INTERRUPT_VECS; i++) {
+        eth_set_interrupt_mode(i, 0);
+    }
+}
 
 FORCE_INLINE bool is_link_up() {
     // Collect current link states
@@ -234,8 +254,26 @@ FORCE_INLINE bool is_link_up() {
         risc1_mailbox_val = *risc1_mailbox_msg_ptr;
     } while (risc1_mailbox_val & MEM_SYSENG_ETH_MSG_STATUS_MASK == MEM_SYSENG_ETH_MSG_DONE);
 
-    volatile eth_live_status_t* link_status =
-        (volatile eth_live_status_t*)(MEM_SYSENG_BOOT_RESULTS_BASE + offsetof(boot_results_t, eth_live_status));
+    auto link_status = (volatile eth_live_status_t*)(MEM_SYSENG_ETH_STATUS);
     return link_status->rx_link_up == 1;
 }
+
+FORCE_INLINE bool is_port_up() {
+    invalidate_l1_cache();
+    return ((eth_status_t*)(MEM_SYSENG_ETH_STATUS))->port_status == port_status_e::PORT_UP;
+}
+
+FORCE_INLINE void service_eth_msg() {
+    invalidate_l1_cache();
+    reinterpret_cast<void (*)()>((uint32_t)(((eth_api_table_t*)(MEM_SYSENG_ETH_API_TABLE))->service_eth_msg_ptr))();
+    NOC_CMD_BUF_WRITE_REG(0 /* noc */, NCRISC_WR_CMD_BUF, NOC_AT_LEN_BE_1, 0);
+}
+
+FORCE_INLINE void update_boot_results_eth_link_status_check() {
+    invalidate_l1_cache();
+    reinterpret_cast<void (*)(uint32_t)>(
+        (uint32_t)(((eth_api_table_t*)(MEM_SYSENG_ETH_API_TABLE))->eth_link_status_check_ptr))(0xFFFFFFFF);
+    NOC_CMD_BUF_WRITE_REG(0 /* noc */, NCRISC_WR_CMD_BUF, NOC_AT_LEN_BE_1, 0);
+}
+
 #endif
