@@ -532,12 +532,11 @@ void populate_sharded_buffer_write_dispatch_cmds(
     ptrdiff_t dst_offset = reinterpret_cast<ptrdiff_t>(dst - (uint8_t*)command_sequence.data());
     TT_ASSERT(dst_offset >= 0, "Offset into command sequence is negative");
     if (dispatch_params.write_large_pages()) {
+        const auto cur_host_page = *dispatch_params.core_page_mapping_it;
+        if (!cur_host_page) {
+            return;
+        }
         for (uint32_t i = 0; i < dispatch_params.pages_per_txn; ++i) {
-            const auto cur_host_page = *dispatch_params.core_page_mapping_it;
-            if (!cur_host_page) {
-                dst_offset += dispatch_params.page_size_to_write;
-                continue;
-            }
             const uint64_t src_offset =
                 (*cur_host_page * (uint64_t)buffer.page_size()) +
                 (dispatch_params.num_partial_pages_written_for_current_transaction_full_page() + i) *
@@ -547,21 +546,30 @@ void populate_sharded_buffer_write_dispatch_cmds(
             dst_offset += dispatch_params.page_size_to_write;
         }
     } else if (buffer.page_size() == dispatch_params.page_size_to_write) {
+        static int dbg_count = 0;
         uint32_t start_device_page_offset = dispatch_params.core_page_mapping_it.device_page_offset();
         uint32_t end_device_page_offset = start_device_page_offset + dispatch_params.pages_per_txn;
         while (true) {
             auto range = dispatch_params.core_page_mapping_it.next_range(end_device_page_offset);
             if (range.num_pages == 0) {
-                break;
+                return;
             }
             uint64_t src_offset = (uint64_t)(range.host_page_start) * dispatch_params.page_size_to_write;
             auto cmd_region_offset =
                 dispatch_params.page_size_to_write * (range.device_page_offset - start_device_page_offset);
+            if (dbg_count < 0) {
+                fmt::print(
+                    "issueq offset={:#X}, src_offset={:#X}, length={:#X}\n",
+                    dst_offset + cmd_region_offset,
+                    src_offset,
+                    range.num_pages * dispatch_params.page_size_to_write);
+            }
             command_sequence.update_cmd_sequence(
                 dst_offset + cmd_region_offset,
                 (char*)(src) + src_offset,
                 range.num_pages * dispatch_params.page_size_to_write);
         }
+        dbg_count++;
     } else {
         for (size_t i = 0; i < dispatch_params.pages_per_txn; i++) {
             auto cur_host_page = *dispatch_params.core_page_mapping_it;
