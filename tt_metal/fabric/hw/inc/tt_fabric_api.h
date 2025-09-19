@@ -31,9 +31,9 @@ inline eth_chan_directions get_next_hop_router_direction(uint32_t dst_mesh_id, u
     }
 }
 
-template <bool mcast = false>
+template <typename PacketHeaderType, bool mcast = false>
 void fabric_set_route(
-    volatile tt_l1_ptr LowLatencyMeshPacketHeader* packet_header,
+    volatile tt_l1_ptr PacketHeaderType* packet_header,
     eth_chan_directions direction,
     uint32_t branch_forward,
     uint32_t start_hop,
@@ -124,8 +124,9 @@ void fabric_set_mcast_route(
     packet_header->is_mcast_active = 0;
 }
 
+template <typename PacketHeaderType>
 void fabric_set_unicast_route(
-    volatile tt_l1_ptr LowLatencyMeshPacketHeader* packet_header,
+    volatile tt_l1_ptr PacketHeaderType* packet_header,
     uint16_t my_dev_id,
     uint16_t dst_dev_id,
     uint16_t dst_mesh_id,  // Ignore this, since Low Latency Mesh Fabric is not used for Inter-Mesh Routing
@@ -133,6 +134,19 @@ void fabric_set_unicast_route(
     uint32_t ns_hops = 0;
     uint32_t target_dev = dst_dev_id;
     uint32_t target_col = 0;
+
+    if constexpr (std::is_same_v<PacketHeaderType, HybridMeshPacketHeader>) {
+        tt_l1_ptr tensix_routing_l1_info_t* routing_table =
+            reinterpret_cast<tt_l1_ptr tensix_routing_l1_info_t*>(MEM_TENSIX_ROUTING_TABLE_BASE);
+        uint16_t my_mesh_id = routing_table->my_mesh_id;
+        packet_header->dst_start_node_id = ((uint32_t)dst_mesh_id << 16) | (uint32_t)dst_dev_id;
+        packet_header->routing_fields.value = 0;
+        packet_header->mcast_params_16 = 0;
+        if (my_mesh_id != dst_mesh_id) {
+            // TODO
+            // dst_dev_id = exit_node;
+        }
+    }
 
     while (target_dev >= ew_dim) {
         target_dev -= ew_dim;
@@ -184,8 +198,9 @@ void fabric_set_unicast_route(
     }
 }
 
+template <typename PacketHeaderType>
 void fabric_set_mcast_route(
-    volatile tt_l1_ptr LowLatencyMeshPacketHeader* packet_header,
+    volatile tt_l1_ptr PacketHeaderType* packet_header,
     uint16_t dst_dev_id,   // Ignore this, since Low Latency Mesh Fabric does not support arbitrary 2D Mcasts yet
     uint16_t dst_mesh_id,  // Ignore this, since Low Latency Mesh Fabric is not used for Inter-Mesh Routing
     uint16_t e_num_hops,
@@ -194,6 +209,22 @@ void fabric_set_mcast_route(
     uint16_t s_num_hops) {
     uint32_t spine_hops = 0;
     uint32_t mcast_branch = 0;
+
+    if constexpr (std::is_same_v<PacketHeaderType, HybridMeshPacketHeader>) {
+        tt_l1_ptr tensix_routing_l1_info_t* routing_table =
+            reinterpret_cast<tt_l1_ptr tensix_routing_l1_info_t*>(MEM_TENSIX_ROUTING_TABLE_BASE);
+        uint16_t my_mesh_id = routing_table->my_mesh_id;
+        packet_header->dst_start_node_id = ((uint32_t)dst_mesh_id << 16) | (uint32_t)dst_dev_id;
+        packet_header->routing_fields.value = 0;
+        packet_header->mcast_params_16 = ((uint16_t)s_num_hops << 12) | ((uint16_t)n_num_hops << 8) |
+                                         ((uint16_t)w_num_hops << 4) | ((uint16_t)e_num_hops);
+        if (my_mesh_id != dst_mesh_id) {
+            // TODO
+            // dst_dev_id = exit_node;
+            // fabric_set_unicast_route(packet_header, my_mesh_id, dst_dev_id, dst_mesh_id, ew_dim);
+            // return;
+        }
+    }
 
     // For 2D Mcast, mcast spine runs N/S and branches are E/W
     // If api is called with east and/or west hops != 0, it may be a 2D mcast
@@ -207,21 +238,23 @@ void fabric_set_mcast_route(
 
     if (n_num_hops) {
         // Is a 2D mcast if mcast_branch != 0
-        fabric_set_route<true>(packet_header, eth_chan_directions::NORTH, mcast_branch, 0, n_num_hops);
+        fabric_set_route<PacketHeaderType, true>(
+            packet_header, eth_chan_directions::NORTH, mcast_branch, 0, n_num_hops);
         spine_hops = n_num_hops;
     } else if (s_num_hops) {
         // Is a 2D mcast if mcast_branch != 0
-        fabric_set_route<true>(packet_header, eth_chan_directions::SOUTH, mcast_branch, 0, s_num_hops);
+        fabric_set_route<PacketHeaderType, true>(
+            packet_header, eth_chan_directions::SOUTH, mcast_branch, 0, s_num_hops);
         spine_hops = s_num_hops;
     }
     if (e_num_hops) {
         // Is a line mcast if spine_hops == 0
-        fabric_set_route<true>(packet_header, eth_chan_directions::EAST, 0, spine_hops, e_num_hops);
+        fabric_set_route<PacketHeaderType, true>(packet_header, eth_chan_directions::EAST, 0, spine_hops, e_num_hops);
         spine_hops += e_num_hops;
     }
     if (w_num_hops) {
         // Is a line mcast if spine_hops == 0
-        fabric_set_route<true>(packet_header, eth_chan_directions::WEST, 0, spine_hops, w_num_hops);
+        fabric_set_route<PacketHeaderType, true>(packet_header, eth_chan_directions::WEST, 0, spine_hops, w_num_hops);
     }
 }
 
@@ -232,14 +265,25 @@ uint8_t get_router_direction(uint32_t eth_channel) {
 }
 
 // Overload: Fill route_buffer of LowLatencyMeshPacketHeader and initialize hop_index/branch offsets for 2D.
-bool fabric_set_unicast_route(uint16_t dst_dev_id, volatile tt_l1_ptr LowLatencyMeshPacketHeader* packet_header) {
+template <typename PacketHeaderType>
+bool fabric_set_unicast_route(
+    volatile tt_l1_ptr PacketHeaderType* packet_header, uint16_t dst_dev_id, uint16_t dst_mesh_id = MAX_NUM_MESHES) {
+    if constexpr (std::is_same_v<PacketHeaderType, HybridMeshPacketHeader>) {
+        packet_header->dst_start_node_id = ((uint32_t)dst_mesh_id << 16) | (uint32_t)dst_dev_id;
+        packet_header->mcast_params_16 = 0;
+        tt_l1_ptr tensix_routing_l1_info_t* routing_table =
+            reinterpret_cast<tt_l1_ptr tensix_routing_l1_info_t*>(MEM_TENSIX_ROUTING_TABLE_BASE);
+        if (dst_mesh_id < MAX_NUM_MESHES && dst_mesh_id != routing_table->my_mesh_id) {
+            // TODO
+            // dst_dev_id = exit_node;
+        }
+    }
+
     tt_l1_ptr routing_path_t<2, true>* routing_info =
         reinterpret_cast<tt_l1_ptr routing_path_t<2, true>*>(MEM_TENSIX_ROUTING_PATH_BASE_2D);
     bool ok = routing_info->decode_route_to_buffer(dst_dev_id, packet_header->route_buffer);
 
-    packet_header->routing_fields.hop_index = 0;
-    packet_header->routing_fields.branch_east_offset = 0;
-    packet_header->routing_fields.branch_west_offset = 0;
+    packet_header->routing_fields.value = 0;
 
     const auto& compressed_route = routing_info->paths[dst_dev_id];
     uint8_t ns_hops = compressed_route.get_ns_hops();
