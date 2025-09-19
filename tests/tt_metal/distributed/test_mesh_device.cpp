@@ -165,5 +165,8 @@ TEST_F(MeshDeviceTest, CheckFabricNodeIds) {
     }
 }
 
+TEST_F(MeshDeviceTest, CheckSubmeshManager) {
+    mesh_device_->create_submesh(MeshShape{1, 2}, MeshCoordinate{1, 1});
+
 }  // namespace
 }  // namespace tt::tt_metal::distributed
