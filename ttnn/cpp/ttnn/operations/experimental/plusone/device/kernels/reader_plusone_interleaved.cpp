@@ -31,6 +31,8 @@ void kernel_main() {
         for (uint32_t i = 0; i < W; i++) {
             int32_t val = stick[i];
             if constexpr (skip_negative_entries) {
+                // NOTE: If you increment beyond INT32_MAX you will wrap around and get a negative result
+                //  values greater than INT32_MAX will overflow and become negative
                 if (val < INT32_MAX) {
                     stick[i] = val + 1;
                 }

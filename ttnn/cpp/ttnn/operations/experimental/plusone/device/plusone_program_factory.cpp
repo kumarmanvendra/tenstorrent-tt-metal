@@ -16,9 +16,7 @@ namespace ttnn::operations::experimental::detail {
 using namespace tt::constants;
 
 tt::tt_metal::operation::ProgramWithCallbacks plusone_single_core(
-    const Tensor& input,
-    const std::optional<CoreRangeSet>& sub_core_grids,
-    const std::optional<bool> skip_negative_entries) {
+    const Tensor& input, const std::optional<CoreRangeSet>& sub_core_grids, const bool& skip_negative_entries) {
     tt::tt_metal::Program program{};
     bool skip_negative_entries_flag = false;
     tt::DataFormat input_cb_data_format = tt::tt_metal::datatype_to_dataformat_converter(input.dtype());
@@ -41,9 +39,8 @@ tt::tt_metal::operation::ProgramWithCallbacks plusone_single_core(
         }
     }
 
-    if (skip_negative_entries.has_value()) {
-        skip_negative_entries_flag = skip_negative_entries.value();
-    }
+    skip_negative_entries_flag = skip_negative_entries;
+
     uint32_t src0_cb_index = tt::CBIndex::c_0;
     uint32_t num_input_units = W;
     uint32_t aligned_input_page_size = round_up_to_mul32(num_input_units * input_unit_size);
